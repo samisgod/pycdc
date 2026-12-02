@@ -1,0 +1,15 @@
+def test_or ( a , b , c ) : <EOL>
+<INDENT>
+if a or b or c : <EOL>
+<INDENT>
+return 1 <EOL>
+<OUTDENT>
+return 0 <EOL>
+<OUTDENT>
+def test_and ( a , b , c ) : <EOL>
+<INDENT>
+if a and b and c : <EOL>
+<INDENT>
+return 1 <EOL>
+<OUTDENT>
+return 0 <EOL>

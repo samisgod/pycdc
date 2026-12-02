@@ -1,0 +1,19 @@
+def test ( op , a , b ) : <EOL>
+<INDENT>
+if op == 'x' : <EOL>
+<INDENT>
+pass <EOL>
+<OUTDENT>
+elif op == 'y' : <EOL>
+<INDENT>
+if a > b : <EOL>
+<INDENT>
+a = 0 <EOL>
+b = 1 <EOL>
+<OUTDENT>
+<OUTDENT>
+elif op == 'z' : <EOL>
+<INDENT>
+pass <EOL>
+<OUTDENT>
+return a <EOL>

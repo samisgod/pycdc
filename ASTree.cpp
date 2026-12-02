@@ -1207,7 +1207,24 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                 } else if (curblock->size() == 0 && curblock->end() <= offs
                            && (curblock->blktype() == ASTBlock::BLK_IF
                            || curblock->blktype() == ASTBlock::BLK_ELIF
-                           || curblock->blktype() == ASTBlock::BLK_WHILE)) {
+                           || curblock->blktype() == ASTBlock::BLK_WHILE)
+                           /* Only merge when the two jumps really are two
+                            * operands of one boolean expression:
+                            *   - same false target  -> `a and b`
+                            *   - previous condition is a true-jump (its target
+                            *     is the body)     -> `a or b`
+                            *   - legacy end == curpos case
+                            * Otherwise the new condition is a nested `if`
+                            * inside the previous block's body.  Merging it
+                            * would turn
+                            *     elif op == X:
+                            *         if cond:
+                            * into `elif op == X or cond:`, which is wrong.
+                            */
+                           && (curblock->end() == offs
+                               || curblock.cast<ASTCondBlock>()->negative()
+                               || (curblock->end() == curpos
+                                   && !curblock.cast<ASTCondBlock>()->negative()))) {
                     PycRef<ASTNode> newcond;
                     PycRef<ASTCondBlock> top = curblock.cast<ASTCondBlock>();
                     PycRef<ASTNode> cond1 = top->cond();
@@ -1222,8 +1239,16 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                         stack_hist.push(s_top);
                     }
 
-                    if (curblock->end() == offs
-                            || (curblock->end() == curpos && !top->negative())) {
+                    if ((!top->negative()
+                            && (curblock->end() == offs
+                                || curblock->end() == curpos))
+                            /* Preserve the historical negated-and case
+                             * (`if not a: if c:`); the merged condition is
+                             * still missing the `not`, but this keeps the
+                             * previous output stable until it is handled
+                             * properly. */
+                            || (top->negative() && !neg
+                                && curblock->end() == offs)) {
                         /* if blah and blah */
                         newcond = new ASTBinary(cond1, cond, ASTBinary::BIN_LOG_AND);
                     } else {
@@ -1413,6 +1438,28 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                             || prev->blktype() == ASTBlock::BLK_ELIF) {
                         if (offs == 0) {
                             prev = nil;
+                            continue;
+                        }
+
+                        /* If the jump target is past the enclosing block's
+                         * end, the jump is leaving that block too.  Creating
+                         * an else for `prev` here would make the next outer
+                         * elif/else look like it belongs to `prev`, which
+                         * nests the rest of the chain incorrectly.  Close the
+                         * enclosing block(s) first. */
+                        if (!blocks.empty() && blocks.top()->end() != 0
+                                && pos + offs > blocks.top()->end()) {
+                            /* The parent condition block is being left as
+                             * well; drop its saved stack history before
+                             * continuing at the outer level. */
+                            PycRef<ASTBlock> parent = blocks.top();
+                            if ((parent->blktype() == ASTBlock::BLK_IF
+                                    || parent->blktype() == ASTBlock::BLK_ELIF
+                                    || parent->blktype() == ASTBlock::BLK_WHILE)
+                                    && !stack_hist.empty()) {
+                                stack_hist.pop();
+                            }
+                            prev = parent;
                             continue;
                         }
 
@@ -1953,8 +2000,6 @@ PycRef<ASTNode> BuildFromCode(PycRef<PycCode> code, PycModule* mod)
                     blocks.pop();
                     curblock = blocks.top();
                     curblock->append(prev.cast<ASTNode>());
-
-                    bc_next(source, mod, opcode, operand, pos);
                 }
             }
             break;
